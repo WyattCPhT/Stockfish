@@ -237,6 +237,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
             self.stockfish.send_command("setoption name Threads value 2")
             self.stockfish.send_command("position startpos")
             self.stockfish.send_command("go depth 3")
+            self.stockfish.expect("info string positions=* moves=*")
             self.stockfish.starts_with("bestmove")
             self.stockfish.send_command("setoption name Threads value 1")
             self.stockfish.send_command("expstatus")
