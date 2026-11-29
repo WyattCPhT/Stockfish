@@ -177,6 +177,7 @@ Search::Worker::Worker(SharedState&                   sharedState,
                        NumaReplicatedAccessToken      token) :
     // Unpack the SharedState struct into member variables
     sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
+    experience(sharedState.experience),
     continuationHistory(sharedHistory.continuationHistory()),
     threadIdx(threadId),
     numaThreadIdx(numaThreadId),
@@ -210,6 +211,13 @@ void Search::Worker::start_searching() {
     main_manager()->tm.init(limits, rootPos.side_to_move(), rootPos.game_ply(), options,
                             main_manager()->originalTimeAdjust);
     tt.new_search();
+    experienceScore = VALUE_NONE;
+    experienceMove = Move::none();
+    experienceDepth = 0;
+    experienceNodes = 0;
+    experienceNetworkId = options["Experience Enabled"]
+      ? Experience::metadata_id(std::to_string(network[numaAccessToken].get_content_hash()))
+      : 0;
     main_manager()->updates.onStart();
 
     if (rootMoves.empty())
@@ -218,6 +226,31 @@ void Search::Worker::start_searching() {
           {0, {rootPos.checkers() ? -VALUE_MATE : VALUE_DRAW, rootPos}});
         main_manager()->updates.onBestmove(UCIEngine::move(Move::none()), "");
         return;
+    }
+
+    // Confidence-gated experience changes only the initial root ordering. Do this
+    // before helper workers start reading the shared root move list.
+    if (options["Experience Enabled"] && options["Experience Move Ordering"]
+        && !rootPos.has_repeated() && !tbConfig.rootInTB)
+    {
+        const auto learned = experience.lookup(rootPos);
+        const int minimumConfidence = int(options["Experience Min Confidence"]);
+        std::vector<std::pair<Move, int>> priorities;
+        priorities.reserve(learned.size());
+        for (const Experience::Entry& entry : learned)
+        {
+            const int confidence = Experience::confidence(
+              entry, Experience::metadata_id(engine_version_info()), experienceNetworkId);
+            if (confidence >= minimumConfidence)
+                priorities.emplace_back(entry.move, confidence);
+        }
+        std::stable_sort(priorities.begin(), priorities.end(), [](const auto& lhs, const auto& rhs) {
+            return lhs.second > rhs.second;
+        });
+        for (auto it = priorities.rbegin(); it != priorities.rend(); ++it)
+            Utility::move_to_front(rootMoves, [candidate = it->first](const RootMove& rm) {
+                return rm.pv[0] == candidate;
+            });
     }
 
     // Main thread starts non-main threads, and begins own search
@@ -231,6 +264,8 @@ void Search::Worker::start_searching() {
     // until the GUI sends one of those commands.
     while (!threads.stop && (main_manager()->ponder || limits.infinite))
     {}
+
+    const bool completedSearch = !threads.stop;
 
     // Stop the threads if not already stopped (also raise the stop if "ponderhit"
     // just reset threads.ponder).
@@ -269,6 +304,26 @@ void Search::Worker::start_searching() {
         ponder = UCIEngine::move(bestThread->rootMoves[0].pv[1], rootPos.is_chess960());
 
     auto bestmove = UCIEngine::move(bestThread->rootMoves[0].pv[0], rootPos.is_chess960());
+    if (completedSearch && bestThread == this && experienceMove && experienceScore != VALUE_NONE
+        && experienceDepth >= options["Experience Min Depth"] && !rootPos.has_repeated()
+        && !tbConfig.rootInTB && options["Experience Enabled"] && options["Experience Learning"]
+        && !options["Experience Read Only"])
+    {
+        const u64 engineIdNow = Experience::metadata_id(engine_version_info());
+        const bool learned = experience.observe(rootPos, experienceMove, experienceScore,
+                                               experienceDepth, experienceNodes,
+                                               engineIdNow, experienceNetworkId);
+        if (!learned && options["Experience Debug"])
+            sync_cout << "info string experience observation rejected" << sync_endl;
+        if (options["Experience Auto Save"] && experience.auto_save_allowed())
+        {
+            std::string error;
+            if (!experience.save(path_from_utf8(std::string(options["Experience File"])),
+                                 engineIdNow, experienceNetworkId, error)
+                && options["Experience Debug"])
+                sync_cout << "info string experience save failed: " << error << sync_endl;
+        }
+    }
     main_manager()->updates.onBestmove(bestmove, ponder);
 }
 
@@ -559,6 +614,18 @@ bool Search::Worker::iterative_deepening() {
             // For an aborted d1 search we label the loss score as inexact
             else if (abortedLossSearch)
                 rootMoves[0].inexactLower = true;
+        }
+
+        if (mainThread && !threads.stop && !rootMoves[0].is_inexact()
+            && !is_decisive(rootMoves[0].score) && rootMoves[0].score != -VALUE_INFINITE
+            && rootDepth >= options["Experience Min Depth"] && options["Experience Enabled"]
+            && options["Experience Learning"] && options["MultiPV"] == 1
+            && !rootPos.has_repeated() && !tbConfig.rootInTB && !limits.searchmoves.size())
+        {
+            experienceMove = rootMoves[0].pv[0];
+            experienceScore = rootMoves[0].score;
+            experienceDepth = rootDepth;
+            experienceNodes = u64(nodes);
         }
 
         // Have we found a "mate in x" after a completed iteration?

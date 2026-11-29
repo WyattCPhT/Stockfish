@@ -85,6 +85,24 @@ Discussions about Stockfish take place these days mainly in the Stockfish
 [Discord server][discord-link]. This is also the best place to ask questions
 about the codebase and how to improve it.
 
+## Experimental Adaptive Experience Position Learning
+
+This branch includes an opt-in, experimental position-experience database. It stores
+completed, non-decisive single-PV root search results and may use sufficiently
+confident records only to reorder legal root moves. Experience scores are not
+used as evaluation values, transposition-table bounds, or search cutoffs. The
+feature is disabled by default; no playing-strength benefit is claimed.
+
+Enable it with the UCI option `Experience Enabled`. Adjust `Experience Learning`,
+`Experience Read Only`, `Experience File`, `Experience Min Depth`,
+`Experience Min Confidence`, and `Experience Move Ordering` as needed. The
+confidence threshold gates move ordering; it does not determine how stored scores
+are used. Debug commands `expstatus`, `expshow`, `expload`, `expsave`, and
+`expverify` inspect/manage the configured database. `expclear confirm` permanently
+clears it. Database files are versioned and checksummed; keep backups before
+manual changes. Offline PGN/game-result training, database compaction/eviction,
+and strength validation are not implemented.
+
 ## Compiling Stockfish
 
 Stockfish has support for 32 or 64-bit CPUs, certain hardware instructions,

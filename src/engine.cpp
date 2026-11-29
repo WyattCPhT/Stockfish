@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "evaluate.h"
+#include "experience.h"
 #include "misc.h"
 #include "nnue/network.h"
 #include "nnue/nnue_common.h"
@@ -63,6 +64,7 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
     network(numaContext, get_default_network()) {
 
     pos.set(StartFEN, false);
+    engineId = Experience::metadata_id(engine_version_info());
 
     options.add(  //
       "Debug Log File", Option("", [](const Option& o) {
@@ -95,6 +97,46 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
           search_clear();
           return std::nullopt;
       }));
+
+    options.add("Experience Enabled", Option(false, [this](const Option& o) {
+        if (!o)
+            return std::optional<std::string>{};
+        const auto filename = path_from_utf8(std::string(options["Experience File"]));
+        experience.set_memory_limit(options["Experience Memory MB"]);
+        experience.set_file_limit(options["Experience Max File MB"]);
+        networkId = Experience::metadata_id(std::to_string(network->get_content_hash()));
+        if (experienceLoadedPath == filename)
+            return std::optional<std::string>{};
+        std::string error;
+        if (!experience.load(filename, error))
+        {
+            experienceLoadedPath.clear();
+            return std::optional<std::string>{"experience load failed: " + error};
+        }
+        experienceLoadedPath = filename;
+        return std::optional<std::string>{"experience loaded"};
+    }));
+    options.add("Experience Learning", Option(true));
+    options.add("Experience Read Only", Option(false, [this](const Option& o) {
+        experience.set_read_only(bool(o));
+        return std::nullopt;
+    }));
+    options.add("Experience File", Option("experience.exp", [this](const Option&) {
+        experienceLoadedPath.clear();
+        return std::nullopt;
+    }));
+    options.add("Experience Memory MB", Option(128, 1, 16384));
+    options.add("Experience Max File MB", Option(1024, 1, 1048576));
+    options.add("Experience Min Depth", Option(12, 1, 255));
+    options.add("Experience Max Moves Per Position", Option(4, 1, 64,
+      [this](const Option& o) {
+          experience.set_max_moves(o);
+          return std::nullopt;
+      }));
+    options.add("Experience Min Confidence", Option(60, 0, 100));
+    options.add("Experience Move Ordering", Option(true));
+    options.add("Experience Auto Save", Option(true));
+    options.add("Experience Debug", Option(false));
 
     options.add(  //
       "Ponder", Option(false));
@@ -133,8 +175,14 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
     options.add(  //
       "EvalFile", Option(EvalFileDefaultName, [this](const Option& o) {
           load_network(path_from_utf8(std::string(o)));
+          networkId = 0;
           return std::nullopt;
       }));
+
+    experience.set_memory_limit(options["Experience Memory MB"]);
+    experience.set_file_limit(options["Experience Max File MB"]);
+    experience.set_max_moves(options["Experience Max Moves Per Position"]);
+    experience.set_read_only(options["Experience Read Only"]);
 
     threads.clear();
     threads.ensure_network_replicated();
@@ -152,7 +200,103 @@ void Engine::go(Search::LimitsType& limits) {
     assert(limits.perft == 0);
     verify_network();
 
+    if (options["Experience Enabled"])
+    {
+        if (!networkId)
+            networkId = Experience::metadata_id(std::to_string(network->get_content_hash()));
+        experience.set_memory_limit(options["Experience Memory MB"]);
+        experience.set_file_limit(options["Experience Max File MB"]);
+        experience.set_max_moves(options["Experience Max Moves Per Position"]);
+        experience.set_read_only(options["Experience Read Only"]);
+        const auto filename = path_from_utf8(std::string(options["Experience File"]));
+        const auto stats = experience.stats();
+        if (experienceLoadedPath != filename)
+        {
+            std::string error;
+            if (experience.load(filename, error))
+                experienceLoadedPath = filename;
+            else
+            {
+                experienceLoadedPath = filename;
+                if (options["Experience Debug"])
+                    sync_cout << "info string experience load failed: " << error << sync_endl;
+            }
+        }
+        else if (stats.positions == 0 && !std::filesystem::exists(filename))
+        {
+            std::string error;
+            if (!experience.load(filename, error) && options["Experience Debug"])
+                sync_cout << "info string experience load failed: " << error << sync_endl;
+            else
+                experienceLoadedPath = filename;
+        }
+    }
+
     threads.start_thinking(options, pos, limits);
+}
+
+Engine::~Engine() {
+    wait_for_search_finished();
+    if (options.count("Experience Auto Save") && options["Experience Enabled"]
+        && options["Experience Learning"] && !options["Experience Read Only"]
+        && options["Experience Auto Save"] && experience.auto_save_allowed())
+    {
+        std::string error;
+        if (!save_experience(error) && options["Experience Debug"])
+            sync_cout << "info string experience save failed: " << error << sync_endl;
+    }
+}
+
+bool Engine::save_experience(std::string& error, bool force) {
+    experience.set_read_only(options["Experience Read Only"]);
+    return experience.save(path_from_utf8(std::string(options["Experience File"])), engineId,
+                           networkId, error, force);
+}
+
+bool Engine::load_experience(std::string& error) {
+    experience.set_memory_limit(options["Experience Memory MB"]);
+    experience.set_file_limit(options["Experience Max File MB"]);
+    experience.set_max_moves(options["Experience Max Moves Per Position"]);
+    const auto filename = path_from_utf8(std::string(options["Experience File"]));
+    if (!experience.load(filename, error))
+        return false;
+    experienceLoadedPath = filename;
+    return true;
+}
+
+bool Engine::verify_experience(std::string& error) const {
+    return experience.verify(path_from_utf8(std::string(options["Experience File"])), error);
+}
+
+void Engine::clear_experience() {
+    experience.clear();
+    experienceLoadedPath = path_from_utf8(std::string(options["Experience File"]));
+}
+
+std::string Engine::experience_status() const {
+    const auto stats = experience.stats();
+    std::ostringstream output;
+    output << "positions=" << stats.positions << " moves=" << stats.moves
+           << " observations=" << stats.observations
+           << " contradictions=" << stats.contradictions << " rejected=" << stats.rejected
+           << " lookups=" << stats.lookups << " hits=" << stats.hits
+           << " bytes=" << stats.bytes << " memory_bytes=" << stats.memoryBytes;
+    return output.str();
+}
+
+std::string Engine::experience_show() const {
+    std::ostringstream output;
+    const u64 networkIdNow = networkId ? networkId
+      : Experience::metadata_id(std::to_string(network->get_content_hash()));
+    const auto entries = experience.lookup(pos);
+    if (entries.empty())
+        return "no compatible experience for current position";
+    for (const auto& entry : entries)
+        output << UCIEngine::move(entry.move, pos.is_chess960()) << " score=" << entry.score
+               << " depth=" << entry.depth << " observations=" << entry.observations
+               << " confidence=" << Experience::confidence(entry, engineId, networkIdNow)
+               << " variance=" << entry.variance << '\n';
+    return output.str();
 }
 void Engine::stop() { threads.stop = true; }
 
@@ -235,8 +379,8 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
 
 void Engine::resize_threads() {
     threads.wait_for_search_finished();
-    threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
-                updateContext);
+    threads.set(numaContext.get_numa_config(),
+                {options, threads, tt, sharedHists, network, experience}, updateContext);
 
     // Reallocate the hash with the new threadpool size
     set_tt_size(options["Hash"]);

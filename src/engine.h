@@ -30,6 +30,7 @@
 #include <variant>
 #include <vector>
 
+#include "experience.h"
 #include "misc.h"
 #include "history.h"
 #include "nnue/network.h"
@@ -62,7 +63,7 @@ class Engine {
     Engine& operator=(const Engine&) = delete;
     Engine& operator=(Engine&&)      = delete;
 
-    ~Engine() { wait_for_search_finished(); }
+    ~Engine();
 
     std::variant<u64, PositionSetError> perft(const std::string& fen, Depth depth, bool isChess960);
 
@@ -84,6 +85,12 @@ class Engine {
     void set_tt_size(usize mb);
     void set_ponderhit(bool);
     void search_clear();
+    bool save_experience(std::string& error, bool force = false);
+    bool load_experience(std::string& error);
+    bool verify_experience(std::string& error) const;
+    void clear_experience();
+    std::string experience_status() const;
+    std::string experience_show() const;
 
     void set_on_update_no_moves(std::function<void(const InfoShort&)>&&);
     void set_on_update_full(std::function<void(const InfoFull&)>&&);
@@ -127,6 +134,10 @@ class Engine {
     OptionsMap                                        options;
     ThreadPool                                        threads;
     TranspositionTable                                tt;
+    Experience                                       experience;
+    std::filesystem::path                            experienceLoadedPath;
+    u64                                               engineId = 0;
+    u64                                               networkId = 0;
     Eval::NNUE::EvalFile                              networkFile;
     LazyNumaReplicatedSystemWide<Eval::NNUE::Network> network;
 
