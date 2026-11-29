@@ -140,6 +140,42 @@ void UCIEngine::loop() {
             engine.search_clear();
         else if (token == "isready")
             sync_cout << "readyok" << sync_endl;
+        else if (token == "expstatus")
+            print_info_string(engine.experience_status());
+        else if (token == "expshow")
+            print_info_string(engine.experience_show());
+        else if (token == "expload")
+            apply_idle([&] {
+                std::string error;
+                print_info_string(engine.load_experience(error) ? "experience loaded"
+                                                                : "experience load failed: " + error);
+            });
+        else if (token == "expsave")
+            apply_idle([&] {
+                std::string error;
+                print_info_string(engine.save_experience(error) ? "experience saved"
+                                                               : "experience save failed: " + error);
+            });
+        else if (token == "expverify")
+            apply_idle([&] {
+                std::string error;
+                print_info_string(engine.verify_experience(error) ? "experience database verified"
+                                                                 : "experience verification failed: " + error);
+            });
+        else if (token == "expclear")
+        {
+            std::string confirmation;
+            is >> confirmation;
+            if (confirmation != "confirm")
+                print_info_string("usage: expclear confirm (permanently clears the configured database)");
+            else
+                apply_idle([&] {
+                    engine.clear_experience();
+                    std::string error;
+                    print_info_string(engine.save_experience(error, true) ? "experience database cleared"
+                                                                          : "experience clear save failed: " + error);
+                });
+        }
 
         // Add custom non-UCI commands, mainly for debugging purposes.
         else if (token == "flip")

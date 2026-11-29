@@ -31,6 +31,7 @@
 #include <vector>
 #include <cstring>
 
+#include "experience.h"
 #include "history.h"
 #include "misc.h"
 #include "nnue/nnue_accumulator.h"
@@ -198,18 +199,21 @@ struct SharedState {
                 ThreadPool&                                              threadPool,
                 TranspositionTable&                                      transpositionTable,
                 std::map<NumaIndex, SharedHistories>&                    sharedHists,
-                const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& net) :
+                const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& net,
+                Experience&                                              positionExperience) :
         options(optionsMap),
         threads(threadPool),
         tt(transpositionTable),
         sharedHistories(sharedHists),
-        network(net) {}
+        network(net),
+        experience(positionExperience) {}
 
     const OptionsMap&                                        options;
     ThreadPool&                                              threads;
     TranspositionTable&                                      tt;
     std::map<NumaIndex, SharedHistories>&                    sharedHistories;
     const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& network;
+    Experience&                                              experience;
 };
 
 class Worker;
@@ -337,6 +341,7 @@ class Worker {
 
     TTMoveHistory    ttMoveHistory;
     SharedHistories& sharedHistory;
+    Experience&      experience;
     ContinuationHistory (&continuationHistory)[2][2];
 
    private:
@@ -380,6 +385,11 @@ class Worker {
     RootMoves rootMoves;
     Depth     rootDepth;
     bool      seekMate = false;
+    Value     experienceScore = VALUE_NONE;
+    Move      experienceMove = Move::none();
+    Depth     experienceDepth = 0;
+    u64       experienceNodes = 0;
+    u64       experienceNetworkId = 0;
 
     PVMoves lastIterationIdxPV;
 

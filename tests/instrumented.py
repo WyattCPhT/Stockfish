@@ -5,6 +5,7 @@ import subprocess
 import pathlib
 import os
 import fnmatch
+import tempfile
 
 from testing import (
     EPD,
@@ -224,6 +225,79 @@ class TestInteractive(metaclass=OrderedClassMembers):
     def test_uci_command(self):
         self.stockfish.send_command("uci")
         self.stockfish.equals("uciok")
+
+    def test_experience_persistence_and_corruption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = pathlib.Path(directory) / "nested" / "experience.exp"
+            self.stockfish.send_command(f"setoption name Experience File value {database}")
+            self.stockfish.send_command("setoption name Experience Min Depth value 1")
+            self.stockfish.send_command("setoption name Experience Enabled value true")
+            self.stockfish.expect("info string experience loaded")
+
+            self.stockfish.send_command("setoption name Threads value 2")
+            self.stockfish.send_command("position startpos")
+            self.stockfish.send_command("go depth 3")
+            self.stockfish.starts_with("bestmove")
+            self.stockfish.send_command("setoption name Threads value 1")
+            self.stockfish.send_command("expstatus")
+            self.stockfish.expect("*positions=1*")
+            self.stockfish.send_command("expverify")
+            self.stockfish.equals("info string experience database verified")
+            self.stockfish.send_command("expload")
+            self.stockfish.equals("info string experience loaded")
+            self.stockfish.send_command("expshow")
+            self.stockfish.expect("*score=*")
+
+            corrupt = pathlib.Path(directory) / "corrupt.exp"
+            corrupt.write_bytes(b"not an experience database")
+            self.stockfish.send_command(f"setoption name Experience File value {corrupt}")
+            self.stockfish.send_command("expload")
+            self.stockfish.equals(
+                "info string experience load failed: experience database header is truncated"
+            )
+            self.stockfish.send_command("expshow")
+            self.stockfish.expect("*score=*")
+
+            # The automatic load on search startup must also preserve the current
+            # index when a newly selected database is malformed.
+            corrupt_contents = corrupt.read_bytes()
+            self.stockfish.send_command("position startpos")
+            self.stockfish.send_command("go depth 3")
+            self.stockfish.starts_with("bestmove")
+            self.stockfish.send_command("expshow")
+            self.stockfish.expect("*score=*")
+            assert corrupt.read_bytes() == corrupt_contents
+
+            damaged = pathlib.Path(directory) / "damaged.exp"
+            payload = bytearray(database.read_bytes())
+            payload[-1] ^= 0x01
+            damaged.write_bytes(payload)
+            self.stockfish.send_command(f"setoption name Experience File value {damaged}")
+            self.stockfish.send_command("expverify")
+            self.stockfish.equals(
+                "info string experience verification failed: experience database length or checksum is invalid"
+            )
+
+            multipv = pathlib.Path(directory) / "multipv.exp"
+            self.stockfish.send_command("setoption name MultiPV value 2")
+            self.stockfish.send_command(f"setoption name Experience File value {multipv}")
+            self.stockfish.send_command("position startpos")
+            self.stockfish.send_command("go depth 3")
+            self.stockfish.starts_with("bestmove")
+            assert not multipv.exists()
+            self.stockfish.send_command("setoption name MultiPV value 1")
+
+            read_only = pathlib.Path(directory) / "readonly.exp"
+            self.stockfish.send_command("setoption name Experience Read Only value true")
+            self.stockfish.send_command(f"setoption name Experience File value {read_only}")
+            self.stockfish.send_command("position startpos")
+            self.stockfish.send_command("go depth 3")
+            self.stockfish.starts_with("bestmove")
+            assert not read_only.exists()
+
+            self.stockfish.send_command("setoption name Experience Read Only value false")
+            self.stockfish.send_command("setoption name Experience Enabled value false")
+            self.stockfish.send_command("setoption name Experience File value experience.exp")
 
     def test_set_threads_option(self):
         self.stockfish.send_command(f"setoption name Threads value {get_threads()}")
