@@ -84,7 +84,10 @@ void UCIEngine::init_search_update_listeners() {
     engine.set_on_update_full(
       [this](const auto& i) { on_update_full(i, engine.get_options()["UCI_ShowWDL"]); });
     engine.set_on_start([]() {});
-    engine.set_on_bestmove([](const auto& bm, const auto& p) { on_bestmove(bm, p); });
+    engine.set_on_bestmove([this](const auto& bm, const auto& p) {
+        print_info_string(engine.experience_status());
+        on_bestmove(bm, p);
+    });
     engine.set_on_verify_network([](const auto& s) { print_info_string(s); });
 }
 
