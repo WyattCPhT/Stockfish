@@ -249,6 +249,17 @@ class TestInteractive(metaclass=OrderedClassMembers):
             self.stockfish.send_command("expshow")
             self.stockfish.expect("*score=*")
 
+            timed_database = pathlib.Path(directory) / "timed" / "experience.exp"
+            self.stockfish.send_command("setoption name Threads value 4")
+            self.stockfish.send_command(f"setoption name Experience File value {timed_database}")
+            self.stockfish.send_command("position startpos")
+            self.stockfish.send_command("go movetime 1500")
+            self.stockfish.expect("info string positions=1*")
+            self.stockfish.starts_with("bestmove")
+            assert timed_database.is_file() and timed_database.stat().st_size > 56
+            self.stockfish.send_command("expverify")
+            self.stockfish.equals("info string experience database verified")
+
             corrupt = pathlib.Path(directory) / "corrupt.exp"
             corrupt.write_bytes(b"not an experience database")
             self.stockfish.send_command(f"setoption name Experience File value {corrupt}")

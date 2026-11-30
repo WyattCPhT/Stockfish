@@ -265,8 +265,6 @@ void Search::Worker::start_searching() {
     while (!threads.stop && (main_manager()->ponder || limits.infinite))
     {}
 
-    const bool completedSearch = !threads.stop;
-
     // Stop the threads if not already stopped (also raise the stop if "ponderhit"
     // just reset threads.ponder).
     threads.stop = true;
@@ -304,7 +302,9 @@ void Search::Worker::start_searching() {
         ponder = UCIEngine::move(bestThread->rootMoves[0].pv[1], rootPos.is_chess960());
 
     auto bestmove = UCIEngine::move(bestThread->rootMoves[0].pv[0], rootPos.is_chess960());
-    if (completedSearch && bestThread == this && experienceMove && experienceScore != VALUE_NONE
+    // The main worker retains the last fully completed iteration even if a timer
+    // stopped the following iteration or another worker supplied the final move.
+    if (experienceMove && experienceScore != VALUE_NONE
         && experienceDepth >= options["Experience Min Depth"] && !rootPos.has_repeated()
         && !tbConfig.rootInTB && options["Experience Enabled"] && options["Experience Learning"]
         && !options["Experience Read Only"])
