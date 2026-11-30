@@ -21,3 +21,4 @@ tsan.supp
 __pycache__/
 tests/syzygy
 tests/bench_tmp.epd
+tests/style_test.exe
