@@ -146,6 +146,33 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
 
     options.add("Skill Level", Option(20, 0, 20));
 
+    options.add("Prefer Closed Positions", Option(0, 0, 100));
+    options.add("Queen Retention", Option(0, 0, 100));
+    options.add("Aggression", Option(0, 0, 100));
+    options.add("Prophylaxis", Option(0, 0, 100));
+    options.add("Simplification", Option(0, -100, 100));
+    options.add("Play For Win", Option(0, 0, 100));
+    options.add("King Attack", Option(0, 0, 100));
+    options.add("Pawn Storm", Option(0, 0, 100));
+    options.add("Opposite Wings", Option(0, 0, 100));
+    options.add("Piece Preference", Option(0, -100, 100));
+    options.add("Rook Activity", Option(0, 0, 100));
+    options.add("Bishop Pair", Option(0, 0, 100));
+    options.add("Space", Option(0, 0, 100));
+    options.add("Centre Control", Option(0, -100, 100));
+    options.add("Pawn Weaknesses", Option(0, 0, 100));
+    options.add("Pawn Tension", Option(0, 0, 100));
+    options.add("Development", Option(0, 0, 100));
+    options.add("Own King Safety", Option(0, 0, 100));
+    options.add("King Activity", Option(0, 0, 100));
+    options.add("Mobility", Option(0, 0, 100));
+    options.add("Outposts", Option(0, 0, 100));
+    options.add("Passed Pawns", Option(0, 0, 100));
+    options.add("Risk", Option(0, -100, 100));
+    options.add("Defence", Option(0, 0, 100));
+    options.add("Play For Draw", Option(0, 0, 100));
+    options.add("Novelty", Option(0, 0, 100));
+
     options.add("Move Overhead", Option(10, 0, 5000));
 
     options.add("nodestime", Option(0, 0, 10000));
