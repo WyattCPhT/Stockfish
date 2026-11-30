@@ -150,6 +150,14 @@ struct RootMove {
     bool operator==(const Move& m) const { return pv[0] == m; }
     // Sort in descending order
     bool operator<(const RootMove& m) const {
+        if (score == -VALUE_INFINITE || m.score == -VALUE_INFINITE || is_decisive(score)
+            || is_decisive(m.score))
+            return m.score != score ? m.score < score : m.previousScore < previousScore;
+
+        const Value thisPriority  = score + styleBonus;
+        const Value otherPriority = m.score + m.styleBonus;
+        if (thisPriority != otherPriority)
+            return otherPriority < thisPriority;
         return m.score != score ? m.score < score : m.previousScore < previousScore;
     }
 
@@ -164,6 +172,7 @@ struct RootMove {
     bool        previousScoreExact = false;
     int         selDepth           = 0;
     int         tbRank             = 0;
+    int         styleBonus          = 0;
     Value       tbScore;
     RootPVMoves pv, previousPV;
 };

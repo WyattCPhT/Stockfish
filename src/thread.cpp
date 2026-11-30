@@ -36,6 +36,7 @@
 #include "movegen.h"
 #include "position.h"
 #include "search.h"
+#include "style.h"
 #include "syzygy/tbprobe.h"
 #include "timeman.h"
 #include "types.h"
@@ -315,6 +316,15 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
             rootMoves.emplace_back(m);
 
     Tablebases::Config tbConfig = Tablebases::rank_root_moves(options, pos, rootMoves);
+
+    if (Search::style_options_enabled(options))
+    {
+        const Color                us = pos.side_to_move();
+        const Search::Style::Features rootFeatures = Search::Style::features(pos, us);
+        for (auto& rootMove : rootMoves)
+            rootMove.styleBonus =
+              Search::style_move_bonus(pos, rootMove.pv[0], rootFeatures, options);
+    }
 
     for (auto&& th : threads)
     {
